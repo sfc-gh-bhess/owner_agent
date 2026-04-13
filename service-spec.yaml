@@ -1,0 +1,22 @@
+spec:
+  containers:
+  - name: agent-proxy
+    image: /<YOUR_DB>/<YOUR_SCHEMA>/<YOUR_REPO>/agent-proxy:latest
+    env:
+      AGENT_DATABASE: "<YOUR_AGENT_DATABASE>"
+      AGENT_SCHEMA: "<YOUR_AGENT_SCHEMA>"
+      AGENT_NAME: "<YOUR_AGENT_NAME>"
+    resources:
+      requests:
+        memory: 256Mi
+        cpu: 500m
+      limits:
+        memory: 512Mi
+        cpu: 1000m
+    readinessProbe:
+      port: 8080
+      path: /health
+  endpoints:
+  - name: proxy
+    port: 8080
+    public: true

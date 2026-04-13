@@ -1,0 +1,72 @@
+load_module modules/ngx_http_js_module.so;
+
+worker_processes 1;
+error_log /var/log/nginx/error.log warn;
+pid /run/nginx.pid;
+
+events {
+    worker_connections 256;
+}
+
+http {
+    js_import token from /etc/nginx/token.js;
+    js_set $auth_token token.getToken;
+
+    log_format main '$remote_addr - $remote_user [$time_local] "$request" '
+                    '$status $body_bytes_sent "$http_referer" '
+                    '"$http_user_agent"';
+    access_log /var/log/nginx/access.log main;
+
+    server {
+        listen 8080;
+
+        # Health check for SPCS readiness probe
+        location /health {
+            access_log off;
+            return 200 'ok';
+            add_header Content-Type text/plain;
+        }
+
+        # Proxy all POST / requests to the Cortex Agents :run API
+        location / {
+            # Only allow POST
+            limit_except POST {
+                deny all;
+            }
+
+            # Use the container's local DNS resolver (extracted from /etc/resolv.conf at startup)
+            resolver ${RESOLVER} valid=30s ipv6=off;
+            set $upstream https://${SNOWFLAKE_HOST}/api/v2/databases/${AGENT_DATABASE}/schemas/${AGENT_SCHEMA}/agents/${AGENT_NAME}:run;
+
+            proxy_pass $upstream;
+            proxy_http_version 1.1;
+
+            # SNI: send the Snowflake hostname during TLS handshake
+            # (required because the resolver returns IPs, and the server needs SNI to accept the connection)
+            proxy_ssl_server_name on;
+            proxy_ssl_name ${SNOWFLAKE_HOST};
+
+            # Auth: inject service token (read fresh from file on every request via NJS)
+            proxy_set_header Authorization 'Bearer ${auth_token}';
+            proxy_set_header X-Snowflake-Authorization-Token-Type 'OAUTH';
+            proxy_set_header Content-Type 'application/json';
+            proxy_set_header Accept $http_accept;
+            proxy_set_header Host ${SNOWFLAKE_HOST};
+
+            # Remove any auth header the client may have sent
+            proxy_set_header X-Forwarded-For '';
+
+            # Streaming support (SSE): disable buffering so events flow through immediately
+            proxy_buffering off;
+            proxy_cache off;
+
+            # Cortex Agents can take up to 15 minutes
+            proxy_read_timeout 900s;
+            proxy_send_timeout 60s;
+            proxy_connect_timeout 30s;
+
+            # Pass through chunked encoding for streaming
+            chunked_transfer_encoding on;
+        }
+    }
+}
