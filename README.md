@@ -1,4 +1,4 @@
-# Cortex Agent Proxy for SPCS
+# Cortex Agent Proxy for SPCS 
 
 An nginx-based reverse proxy that runs as a Snowpark Container Services (SPCS) service. It forwards requests to the Cortex Agents `:run` API using the **service owner's credentials** instead of the caller's, effectively granting owner's-rights access to a specific Cortex Agent.
 
